@@ -1,9 +1,10 @@
 """Database access layer for Spendly.
 
 Provides:
-    get_db()   -- SQLite connection with row_factory and foreign keys enabled
-    init_db()  -- create all tables using CREATE TABLE IF NOT EXISTS
-    seed_db()  -- insert sample data for development
+    get_db()      -- SQLite connection with row_factory and foreign keys enabled
+    init_db()     -- create all tables using CREATE TABLE IF NOT EXISTS
+    seed_db()     -- insert sample data for development
+    create_user() -- hash password and insert a new user
 """
 
 import sqlite3
@@ -22,6 +23,26 @@ def get_db():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def create_user(name, email, password):
+    """Create a new user and return their id.
+
+    Raises sqlite3.IntegrityError if the email is already registered.
+    """
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
+            (name, email, generate_password_hash(password)),
+        )
+        conn.commit()
+        return cur.lastrowid
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db():
