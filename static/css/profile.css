@@ -301,6 +301,7 @@
 }
 
 .breakdown-fill {
+    width: var(--bar-width, 0%);
     height: 100%;
     border-radius: 999px;
     background: var(--accent);
@@ -314,13 +315,13 @@
     font-variant-numeric: tabular-nums;
 }
 
-.breakdown-fill--bills { width: 100%; background: var(--accent); }
-.breakdown-fill--food { width: 73%; background: var(--accent-2); }
-.breakdown-fill--shopping { width: 60%; background: var(--ink-soft); }
-.breakdown-fill--health { width: 21%; background: var(--danger); }
-.breakdown-fill--entertainment { width: 20%; background: var(--accent-2); }
-.breakdown-fill--other { width: 14%; background: var(--ink-muted); }
-.breakdown-fill--transport { width: 8%; background: var(--accent); }
+.breakdown-fill--bills { background: var(--accent); }
+.breakdown-fill--food { background: var(--accent-2); }
+.breakdown-fill--shopping { background: var(--ink-soft); }
+.breakdown-fill--health { background: var(--danger); }
+.breakdown-fill--entertainment { background: var(--accent-2); }
+.breakdown-fill--other { background: var(--ink-muted); }
+.breakdown-fill--transport { background: var(--accent); }
 
 /* ------------------------------------------------------------------ */
 /* Responsive                                                          */
