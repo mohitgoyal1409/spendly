@@ -1,9 +1,10 @@
 import sqlite3
+from datetime import date, datetime
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
-from database.db import create_user, get_db, get_user_by_email, init_db, seed_db
+from database.db import create_user, get_db, get_user_by_email, get_user_by_id, init_db, seed_db
 
 app = Flask(__name__)
 app.secret_key = "spendly-dev-secret-key"
@@ -11,6 +12,36 @@ app.secret_key = "spendly-dev-secret-key"
 with app.app_context():
     init_db()
     seed_db()
+
+
+# ------------------------------------------------------------------ #
+# Profile formatting helpers                                           #
+# ------------------------------------------------------------------ #
+
+def format_inr(amount):
+    return f"₹{amount:,.2f}"
+
+
+def format_expense_date(iso_date):
+    return datetime.strptime(iso_date, "%Y-%m-%d").strftime("%d %b %Y")
+
+
+def category_slug(category):
+    return category.strip().lower().replace(" ", "-")
+
+
+def format_member_since(created_at):
+    parsed = datetime.strptime(created_at[:10], "%Y-%m-%d")
+    return parsed.strftime("%B %Y")
+
+
+def initials_for(name):
+    parts = [part for part in name.split() if part]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    if parts:
+        return parts[0][:2].upper()
+    return "?"
 
 
 # ------------------------------------------------------------------ #
@@ -104,67 +135,126 @@ def logout():
     return redirect(url_for("landing"))
 
 
-PROFILE_USER = {
-    "name": "Demo User",
-    "email": "demo@spendly.com",
-    "member_since": "December 2026",
-    "initials": "DU",
-}
+# ------------------------------------------------------------------ #
+# Profile sections                                                     #
+# ------------------------------------------------------------------ #
 
-PROFILE_STATS = [
-    {"label": "Total spent", "value": "₹4,448.50", "note": "All time"},
-    {"label": "Transactions", "value": "8", "note": "This month"},
-    {"label": "Top category", "value": "Bills", "note": "₹1,500.00"},
-]
+def build_profile_user(user_row):
+    return {
+        "name": user_row["name"],
+        "email": user_row["email"],
+        "member_since": format_member_since(user_row["created_at"]),
+        "initials": initials_for(user_row["name"]),
+    }
 
-PROFILE_TRANSACTIONS = [
-    {"date": "18 Dec 2026", "description": "Groceries", "category": "Food",
-     "category_slug": "food", "amount": "₹450.00"},
-    {"date": "15 Dec 2026", "description": "Metro card recharge", "category": "Transport",
-     "category_slug": "transport", "amount": "₹120.50"},
-    {"date": "12 Dec 2026", "description": "Electricity bill", "category": "Bills",
-     "category_slug": "bills", "amount": "₹1,500.00"},
-    {"date": "09 Dec 2026", "description": "Running shoes", "category": "Shopping",
-     "category_slug": "shopping", "amount": "₹899.00"},
-    {"date": "06 Dec 2026", "description": "Movie tickets", "category": "Entertainment",
-     "category_slug": "entertainment", "amount": "₹299.00"},
-    {"date": "03 Dec 2026", "description": "Dinner with friends", "category": "Food",
-     "category_slug": "food", "amount": "₹650.00"},
-    {"date": "02 Dec 2026", "description": "Pharmacy", "category": "Health",
-     "category_slug": "health", "amount": "₹320.00"},
-    {"date": "01 Dec 2026", "description": "Miscellaneous", "category": "Other",
-     "category_slug": "other", "amount": "₹210.00"},
-]
 
-PROFILE_CATEGORIES = [
-    {"name": "Bills", "slug": "bills", "amount": "₹1,500.00",
-     "share": 33.7, "bar_class": "bills"},
-    {"name": "Food", "slug": "food", "amount": "₹1,100.00",
-     "share": 24.7, "bar_class": "food"},
-    {"name": "Shopping", "slug": "shopping", "amount": "₹899.00",
-     "share": 20.2, "bar_class": "shopping"},
-    {"name": "Health", "slug": "health", "amount": "₹320.00",
-     "share": 7.2, "bar_class": "health"},
-    {"name": "Entertainment", "slug": "entertainment", "amount": "₹299.00",
-     "share": 6.7, "bar_class": "entertainment"},
-    {"name": "Other", "slug": "other", "amount": "₹210.00",
-     "share": 4.7, "bar_class": "other"},
-    {"name": "Transport", "slug": "transport", "amount": "₹120.50",
-     "share": 2.7, "bar_class": "transport"},
-]
+def profile_transactions(user_id):
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT date, description, category, amount FROM expenses "
+            "WHERE user_id = ? ORDER BY date DESC, id DESC",
+            (user_id,),
+        ).fetchall()
+        return [
+            {
+                "date": format_expense_date(row["date"]),
+                "description": row["description"] or "—",
+                "category": row["category"],
+                "category_slug": category_slug(row["category"]),
+                "amount": format_inr(row["amount"]),
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def profile_stats(user_id):
+    conn = get_db()
+    try:
+        total = conn.execute(
+            "SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()[0]
+
+        current_month = date.today().strftime("%Y-%m")
+        count = conn.execute(
+            "SELECT COUNT(*) FROM expenses WHERE user_id = ? AND strftime('%Y-%m', date) = ?",
+            (user_id, current_month),
+        ).fetchone()[0]
+
+        top_row = conn.execute(
+            "SELECT category, SUM(amount) AS total FROM expenses WHERE user_id = ? "
+            "GROUP BY category ORDER BY total DESC, category ASC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if top_row is not None:
+        top_category = top_row["category"]
+        top_note = format_inr(top_row["total"])
+    else:
+        top_category = "—"
+        top_note = "No expenses yet"
+
+    return [
+        {"label": "Total spent", "value": format_inr(total), "note": "All time"},
+        {"label": "Transactions", "value": str(count), "note": "This month"},
+        {"label": "Top category", "value": top_category, "note": top_note},
+    ]
+
+
+def profile_categories(user_id):
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT category, SUM(amount) AS total FROM expenses "
+            "WHERE user_id = ? GROUP BY category ORDER BY total DESC, category ASC",
+            (user_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        return []
+
+    totals = [(row["category"], row["total"]) for row in rows]
+    grand_total = sum(total for _, total in totals)
+    max_total = max(total for _, total in totals)
+
+    categories = []
+    for category, total in totals:
+        slug = category_slug(category)
+        categories.append({
+            "name": category,
+            "slug": slug,
+            "amount": format_inr(total),
+            "share": round(total / grand_total * 100, 1),
+            "bar_width": round(total / max_total * 100, 1),
+            "bar_class": slug,
+        })
+    return categories
 
 
 @app.route("/profile")
 def profile():
-    if not session.get("user_id"):
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("login"))
+
+    user_row = get_user_by_id(user_id)
+    if user_row is None:
+        session.clear()
         return redirect(url_for("login"))
 
     return render_template(
         "profile.html",
-        user=PROFILE_USER,
-        stats=PROFILE_STATS,
-        transactions=PROFILE_TRANSACTIONS,
-        categories=PROFILE_CATEGORIES,
+        user=build_profile_user(user_row),
+        stats=profile_stats(user_id),
+        transactions=profile_transactions(user_id),
+        categories=profile_categories(user_id),
     )
 
 

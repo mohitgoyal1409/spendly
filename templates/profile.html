@@ -72,7 +72,7 @@
                             <span class="breakdown-amount">{{ cat.amount }}</span>
                         </div>
                         <div class="breakdown-track" aria-hidden="true">
-                            <div class="breakdown-fill breakdown-fill--{{ cat.bar_class }}"></div>
+                            <div class="breakdown-fill breakdown-fill--{{ cat.bar_class }}" style="--bar-width: {{ cat.bar_width }}%"></div>
                         </div>
                         <span class="breakdown-share">{{ cat.share }}%</span>
                     </li>
